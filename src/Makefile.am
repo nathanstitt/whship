@@ -1,5 +1,6 @@
+whship_SOURCES = main.cc util.cc whship.cc listener.cc client.cc order.cc
+
 bin_PROGRAMS = whship
-CXXFLAGS = -O2
-whship_SOURCES = main.cc
-LDADD = 
+CXXFLAGS = -O2 -Wall
+LDADD = -lIce -lIceUtil -ltmplsql -lpq
 noinst_HEADERS = 
