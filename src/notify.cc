@@ -11,23 +11,29 @@
 
 
 
-Notify::Notify( const std::strint &vmsg ):
-    	IceUtil::Thread(), 
-	msg( vmsg )
-{ }
+Notify::Notify( IceUtil::Mutex &mut, const std::string &ms, const Clients::iterator &beg, const Clients::iterator &e, Order *ex, Client *cl ) :
+                IceUtil::Thread(),
+                msg( ms ),
+                mutex( &mut ),
+                begin(beg),
+                end( e ),
+                order( ex ),
+                client( cl )
+{}
 
 
 
 void
 Notify::run(){
-
-    
-
-
-
-
-
-
-
-
+    mutex->lock();
+    const char *buf=msg.c_str();
+    uint16_t len=msg.size();
+    for ( Clients::iterator c=begin; c!=end; ++c ) {
+        if ( order == (*c)->order && client != *c ){
+//            std::cerr << "sending: " << msg << " : " << msg.size() << std::endl;
+            (*c)->sendmsg( buf, len );
+//            std::cerr << "sent: " << buf << " : " << len << std::endl;
+        }
+    }
+    mutex->unlock();
 }

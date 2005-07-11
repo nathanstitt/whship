@@ -12,6 +12,7 @@
 #include <ext/hash_map>
 #include <list>
 #include <stdint.h>
+#include <IceUtil/Mutex.h>
 #include "client.h"
 
 class Order;
@@ -20,6 +21,7 @@ class Client;
 class Orders {
 public:
     static Order* get( Client *client, uint32_t id );
+    static bool transmit_listing( Client *client );
 };
 
 class Order {
@@ -27,11 +29,22 @@ class Order {
 public:
 	bool transmit_info( Client *client );
 	uint16_t set_picked_qty( Client* client, uint32_t id, uint16_t old_qty, uint16_t qty );
-private:
-	Order( uint32_t id );
     uint32_t id;
+    ~Order();
+private:
+    bool read_info();
+    std::string header;
+    struct Item {
+        uint32_t id;
+        uint16_t req;
+        uint16_t picked;
+        uint16_t shipped;
+        std::string description;
+    };
+	Order( uint32_t id );
     void add_client( Client* );
-    typedef __gnu_cxx::hash_map<uint32_t,uint16_t> items_t;
+    typedef __gnu_cxx::hash_map<uint32_t,Item*> items_t;
+    IceUtil::Mutex items_mutex;
     typedef std::list<Client*> clients_t;
     items_t items;
     clients_t clients;

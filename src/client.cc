@@ -9,38 +9,49 @@
 #include "client.h"
 #include "whship.h"
 #include "order.h"
+#include "notify.h"
+#include <list>
 
 #include <arpa/inet.h>
 
-#define BUFFSIZE 150
+#define BUFFSIZE 2048
 
 using namespace std;
 
 
-Clients::Clients() :
-    IceUtil::Monitor<IceUtil::Mutex>(),
-    iterator_count(0)
-{
+typedef list<Client*> clients_list_t;
+static IceUtil::Mutex clients_mutex;
+static clients_list_t clients_list;
 
+void
+Clients::add( Client *client ){
+    IceUtil::Mutex::Lock lock( clients_mutex );
+    clients_list.push_back( client );
 }
 
 void
-Clients::add( Client * client ){
-    IceUtil::Monitor<IceUtil::Mutex>::Lock lock(*this);
-    clients.push_back( client );
+Clients::del( Client *client ){
+    IceUtil::Mutex::Lock lock( clients_mutex );
+    std::remove( clients_list.begin(), clients_list.end(), client );
 }
 
+void
+Clients::picked_qty_changed( Client *client, Order *order, uint32_t itemid, uint16_t qty ){
+    char cmd=COMMAND_SET_PICKED_QTY;
+    stringstream msg;
+    uint32_t id=htonl(order->id);
+    uint32_t item=htonl(itemid);
+    uint16_t q=htons(qty);
+    msg.write( (char*)&cmd,sizeof( cmd ) );
+    msg.write( (char*)&id, sizeof( order->id ) );
+    msg.write( (char*)&item, sizeof( item ) );
+    msg.write( (char*)&q,sizeof( q ) );
+    msg.write( client->name().c_str(), client->name().size() );
 
-
-
-
-
-
-
-
-
-
-
+    IceUtil::ThreadPtr t = new Notify( clients_mutex, msg.str(), clients_list.begin(), clients_list.end(), order, client );
+    t->start();
+    t->getThreadControl().detach();
+}
 
 
 
@@ -48,7 +59,9 @@ Client::Client( uint16_t sock ) :
 	IceUtil::Thread(), 
 	socket( sock ),
     order(0)
-{ }
+{
+
+}
 
 
 bool
@@ -76,6 +89,8 @@ Client::dispatch( const char *msg, int size ){
         order->set_picked_qty( this, ntohl(itemid), ntohs(oldqty), ntohs(newqty) );
     } else if ( COMMAND_SET_NAME == command ){
         devname=msg;
+    } else if ( COMMAND_LIST_PICK_SOS == command ){
+        Orders::transmit_listing( this );
     }
     return true;
 }
@@ -92,18 +107,13 @@ Client::sendmsg( const char *data, uint32_t len ) {
 
 bool
 Client::sendmsg( const char *data, uint32_t *len ) {
-
     uint32_t total = 0;        // how many bytes we've sent
     uint32_t bytesleft = *len; // how many we have left to send
     int n=0;
-
     int sz=htonl( *len );
-
-    cout << "sendmsg of size: " << *len << " bytes" << endl
-	 << data << endl;
-
+//     cout << "sendmsg of size: " << *len << " bytes" << endl
+//          << data << endl;
     socket_mutex.lock();
-
     send( socket, &sz, sizeof(int), 0 );
     while( total < *len) {
         n = send(socket, data+total, bytesleft, 0);
@@ -114,52 +124,41 @@ Client::sendmsg( const char *data, uint32_t *len ) {
         bytesleft -= n;
     }
     socket_mutex.unlock();
-
     *len = total; // return number actually sent here
-
     return n==-1 ? false : true; // return -1 on failure, 0 on success
-} 
+}
 
 void
 Client::run(){
 	std::cout << "Client running" << std::endl;
-
     char buffer[BUFFSIZE];
-
     std::string msg;
- 
     int received = 1;
-
-     while ( received > 0 ) {
+    Clients::add( this );
+    while ( received > 0 ) {
         /* Receive message */
         received = recv( socket, &buffer, BUFFSIZE, 0 );
         if ( received > 0 ) {
-
-            std::cout << "Recieved: " << received << " bytes" << endl;
-            for ( int i=0; i < received; ++i ){
-                cout << (int)buffer[i] << ' ';
-            }
-            cout << endl;
-
+//             std::cout << "Recieved: " << received << " bytes" << endl;
+//             for ( int i=0; i < received; ++i ){
+//                 cout << (int)buffer[i] << ' ';
+//             }
+//            cout << endl;
             uint32_t size=0;
             int32_t pos=0;
-
             while ( pos < received ){
-
                 memcpy( &size, buffer, sizeof( size ) );
                 size=ntohl(size);
                 dispatch( buffer+sizeof(size)+pos, size );
-
                 pos+=sizeof(size)+size;
             }
         }
     }
-
-    // FIXME deregister self here?
-
-    cout << "Closing: " << endl;
-    close(socket);
+     Clients::del( this );
+     cout << "Closing: " << devname << endl;
+     close(socket);
 }
+
 
 void
 Client::error( const std::string &msg ){

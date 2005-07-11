@@ -1,29 +1,113 @@
 #!/usr/bin/ruby
 
+NEWSO=1
+SETNAME=3
+SET_PICKED_QTY=2
+QTY_SET_RESULT=4
+LIST_SOS=5
 
+ITEM_NO_FIND=65535
 require 'socket'
-t = TCPSocket.new('localhost', 9999 )
-t.print [ 7,3 ].pack('Nc') + "nathan"
+require 'thread'
 
-(0...1).each do | i |
-    t.print [ 5,1,38344 ].pack('NcN')
-    t.flush
-    size=t.read( 4 ).unpack('N').first
-#    puts "Size: " << size.to_s
-    msg=t.read( size )
+Thread.abort_on_exception = true
+mutex = Mutex.new
 
-    pieces=msg.split(/\0/)
-    pieces.each_index do | x |
-	puts x.to_s + " : " + pieces[x]
+
+def handle_msg( devname, msg, items, lastitem, lastqty, newqty )
+    (command,remainder)=msg.unpack( 'Ca*' )
+    if command == QTY_SET_RESULT
+	setqty = remainder.unpack('n').first
+	items[ lastitem ] = setqty
+	if newqty != setqty
+	    puts "#{devname} set #{lastitem} from #{lastqty} to #{newqty} failed. Should be #{setqty}"
+	else
+	    puts "#{devname} set #{lastitem}  from #{lastqty} to #{newqty}  success."
+	end
+    elsif command == SET_PICKED_QTY
+	(orderid,itemid,setqty,client)=remainder.unpack('NNnZ*')
+	if ( orderid == 38344 )
+	    puts "#{devname} mke #{itemid} to #{setqty} for #{client}"
+	    items[itemid]=setqty
+	else
+	    puts "Was told to change qty on Unkown Order ID: #{orderid} to #{setqty} for item #{itemid}"
+	end
+    else
+	puts "#{devname} Unkown Command Byte: #{command} recieved"
     end
-    x=13
-    while x < pieces.size
-	puts "#{pieces[x].to_i} : #{pieces[x+7].to_i}"
-	t.print [ 9, 2, pieces[x].to_i, 0, 3 ].pack('NcNnn')
-	x+=8
-    end
-    puts "\n\n\n"
+
 end
 
-t.close
+threads=Array.new
+i=0
+(0...13).each do | threadnum |
+    puts Thread.object_id.to_s + ' : ' +  'New thread'
+    Kernel.fork do
+	devname="device"+threadnum.to_s
+	threadnum+=1
+	sock = TCPSocket.new('localhost', 9999 )
+	sleep rand(30)
 
+	sock.print [ 8, SETNAME ].pack('Nc') + devname
+	puts 'Set name to ' + devname
+
+
+	sock.print [ 5,LIST_SOS ].pack( 'Nc' )
+	
+	size=sock.read( 4 ).unpack('N').first
+	msg=sock.read( size )
+
+	msg.split(/\0/).each{|el| print el + ' : ' }
+	puts
+exit 0;
+	sock.print [ 9,NEWSO,38344 ].pack('NcN')
+	sock.flush
+	items=Hash.new
+	size=sock.read( 4 ).unpack('N').first
+	msg=sock.read( size )
+
+	#     msg.each_byte{ | b | print b.to_s + ' ' }
+	#     puts
+	( num,custno,taken_on,total,comments,bill_name,bill_l1, bill_l2,bill_l3,ship_name,ship_l1, ship_l2,ship_l3,remainder ) = msg.unpack( 'Z*Z*Z*Z*Z*Z*Z*Z*Z*Z*Z*Z*Z*a*' )
+	while ! remainder.empty?
+	    ( id, req, picked, shipped, code, descrip, uprice, eprice,bin, remainder ) = remainder.unpack( 'NnnnZ*Z*Z*Z*Z*a*' )
+	    puts id.to_s
+	    items[ id ] = picked
+	end
+
+ 	(0..1).each do | sc |
+
+ 	    items.each do | itemid, lastqty |
+
+		newqty=rand(88)+1
+		puts  "#{devname} Set #{itemid} from #{lastqty} to #{newqty}.... "
+		sock.print [ 9, SET_PICKED_QTY, itemid , lastqty, newqty ].pack('NcNnn')
+
+		socks = IO.select( [sock], nil, nil, 2 )
+		if socks
+		    readsock=socks.first.first
+		    size=readsock.read( 4 ).unpack('N').first
+		    msg=readsock.read( size )
+		    while( msg ) do
+			handle_msg( devname, msg, items, itemid, lastqty, newqty )
+			if msg.size > size
+			    size=readsock.read( 4 ).unpack('N').first
+			    msg=readsock.read( size )
+			else
+			    msg=nil
+			end
+		    end
+		end
+
+
+	    end
+	    
+	end
+
+	sock.close
+
+    end
+  
+end
+
+Process.wait

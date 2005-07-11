@@ -19,32 +19,19 @@ class Order;
 
 class Client;
 
-class Clients : public IceUtil::Monitor<IceUtil::Mutex>  {
+class Clients {
     friend class Client;
-    Clients();
-    void add( Client * );
-    void remove( Client * );
-    void iterator_add();
-    void iterator_rm();
-    uint32_t iterator_count;
-    typedef std::list<Client*> clients_t;
-    clients_t clients;
+    static void add( Client *client );
+    static void del( Client *client );
 public:
-    static Clients* get();
-    class iterator {
-        iterator( Client* );
-    public:
-        //! move to next field
-        iterator operator++();
-        bool operator==( const iterator& ci ) const;
-		Client* operator->() const;
-        ~iterator();
-    };
-    iterator begin();
-    iterator end();
+    typedef std::list<Client*>::iterator iterator;
+    //    static void send_broadcast( const char *data, uint32_t  len );
+    static void picked_qty_changed( Client *client, Order *order, uint32_t itemid, uint16_t qty );
 };
 
+
 class Client : public IceUtil::Thread {  
+    friend class Notify;
 public:
 	Client( uint16_t socket );
 	virtual void run();

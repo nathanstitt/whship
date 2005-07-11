@@ -13,16 +13,22 @@
 
 #include "order.h"
 class Client;
-
+class Order;
 #include <IceUtil/Thread.h>
 #include <IceUtil/RecMutex.h>
 
-class Notify : public IceUtil::Thread {  
+
+class Notify : public IceUtil::Thread {
 public:
-    Notify( const std::string &msg );
+    Notify( IceUtil::Mutex &mutex, const std::string &msg, const Clients::iterator &begin, const Clients::iterator &end, Order *order, Client *c );
     virtual void run();
 private:
-    std::strint msg;
+    std::string msg;
+    IceUtil::Mutex *mutex;
+    Clients::iterator begin;
+    Clients::iterator end;
+    Order *order;
+    Client *client;
 };
 
 

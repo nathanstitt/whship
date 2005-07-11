@@ -41,6 +41,26 @@ Orders::get( Client *client, uint32_t id ){
 }
 
 
+bool
+Orders::transmit_listing( Client *client ){
+    std::stringstream msg;
+    cout << "Transmit listing" << endl;
+    tmplsql::handle sql;
+    *sql << "select number, custno, taken_on, ( select processor from so_proc_step where id = sales_order.printed ), total, partial from sales_order where picked is null";
+    cout << sql->current_statement() << endl;
+    tmplsql::rdms::result_set rs = sql->select();
+
+    msg << (char)COMMAND_LIST_PICK_SOS;
+
+    for ( tmplsql::rdms::result_set::rows_iterator ri=rs.begin(); ri != rs.end(); ++ri ){
+        for ( tmplsql::rdms::result_set::fields_iterator fi = ri.begin(); fi != ri.end(); ++ fi ){
+            msg << *fi << SEPERATOR;
+        }
+    }
+    client->sendmsg( msg.str().c_str(), msg.str().size() );
+    return true;
+}
+
 Order::Order( unsigned int oid ):
     id( oid ){ }
 
@@ -63,7 +83,6 @@ set_addr( string &msg, address_query_t::iterator &addr ){
 		msg+=addr.get<5>() + ' ';
 		msg+=addr.get<6>() + ", ";
 		msg+=addr.get<7>();
-		// + SEPERATOR;
 	} else {
 		msg+=addr.get<2>();
 	}
@@ -71,107 +90,138 @@ set_addr( string &msg, address_query_t::iterator &addr ){
 }
 
 uint16_t
-Order::set_picked_qty( Client *client, uint32_t id, uint16_t old_qty, uint16_t qty ){
-    uint16_t retqty;
-    cout << client->name() << " set qty on " << id << " from " << old_qty << " to " << qty << endl;
+Order::set_picked_qty( Client *client, uint32_t itemid, uint16_t old_qty, uint16_t qty ){
+    uint16_t retqty=std::numeric_limits<uint16_t>::max();
 
-	items_t::iterator item = items.find( id );
+    IceUtil::Mutex::Lock lock( items_mutex );
+
+    cout << client->name() << " set qty on " << itemid << " from " << old_qty << " to " << qty << endl;
+
+
+	items_t::iterator item = items.find( itemid );
 	if ( item == items.end() ){
         cout << "No find item" << endl;
-        retqty=std::numeric_limits<uint32_t>::max();
-	} else {
-        cout << "found item, qty=" << item->second << endl;
-    }
-	if ( old_qty == item->second ){
+	} else if ( old_qty == item->second->picked ){
         cout << "old qty matches" << endl;
-		retqty = item->second = qty;
-
         tmplsql::handle sql;
         *sql << "insert into so_sku_pickrec ( sku_xref_id, person, qty ) values ( "
-            << id << ','
+            << itemid << ','
              << tmplsql::quote( client->name() ) << ','
             << qty-old_qty << ')';
-        if ( ! sql->exec() ){
-            cout << sql->error_msg() << endl;
+        if ( sql->exec() ){
+            retqty = qty;
+            item->second->picked=qty;
+            Clients::picked_qty_changed( client, this, itemid, qty );
+        } else {
+            cerr << sql->error_msg() << endl; // FIXME Something a tad bit more comprehesive here mayhap?
         }
 	} else {
-        cout << "old qty no match" << endl;
-		retqty=item->second;
+        cout << "old qty no match, should be: " << item->second->picked << endl;
+		retqty=item->second->picked;
 	}
-    client->sendmsg( (char*)(&retqty), sizeof(retqty) );
+
+    uint16_t msg=htons(retqty);
+    char buf[3];
+    buf[0]=QTY_SET_RESULT;
+    memcpy( buf+1, &msg, sizeof(msg) );
+    client->sendmsg( buf, 3 );
+
     return retqty;
 }
 
+bool
+Order::read_info(){
+        tmplsql::handle sql;
+        stringstream msg;
+        *sql << "select  number, custno, bill_addr_id, ship_addr_id, taken_on, total, comments, printed, picked, shipped from sales_order where id=" << id;
+        cout << sql->current_statement() << endl;
+        order_query_t rs(sql);
 
+        order_query_t::iterator order = rs.begin();
+        if ( order == rs.end() ) {
+            cerr << sql->error_msg() << endl;
+            // FIXME Send Error
+            return false;
+        }
+
+        msg << order.get<0>() << SEPERATOR;  //number
+        msg << order.get<1>() << SEPERATOR;  //custno
+        msg << order.get<4>() << SEPERATOR;  //taken_on
+        msg << order.get<5>() << SEPERATOR;  //total
+        msg << order.get<6>() << SEPERATOR;  //comments
+        *sql << "select id,name,unparsable,line1,line2,city,state,zip,company from address where id=" << order.get<2>() << " or id=" << order.get<3>();
+        address_query_t addrs(sql);
+        string bill,ship;
+        for ( address_query_t::iterator addr=addrs.begin(); addr != addrs.end(); ++addr ){
+            uint32_t id=addr.get<0>();
+            if ( id == order.get<2>() && bill.empty() ){
+                set_addr( bill, addr );
+            } else {
+                set_addr( ship, addr );
+            }
+        }
+        
+        msg << bill << ship;
+
+        header=msg.str();
+
+
+        typedef tmplsql::recordset< uint32_t,string,string,string,string,string,uint32_t,uint32_t,uint32_t> sku_query_t;
+
+        *sql << "select so_sku_xref.id, so_sku.code, so_sku.descrip, so_sku.unit_price, so_sku.ext_price, so_sku.bin, so_sku_xref.req_qty, " 
+             << "(select sum(so_sku_pickrec.qty) from so_sku_pickrec where sku_xref_id=so_sku_xref.id),0 "
+             << "from so_sku,so_sku_xref where so_sku_xref.sales_sku_id=so_sku.id and so_sku_xref.sales_order_id="
+             << id;
+        
+        cout << sql->current_statement();
+    
+        sku_query_t skus(sql);
+
+        cout << sql->error_msg() << endl;
+
+        for ( sku_query_t::iterator sku=skus.begin(); sku != skus.end(); ++sku ){
+            Item *i=new Item;
+            if ( ! items.count( sku.get<0>() ) ) {
+            }
+            cout << sku.get<0>() << " = " << sku.get<7>() << endl;
+
+            i->id      =  sku.get<0>();
+            i->req     = sku.get<6>();
+            i->picked  = sku.get<7>();
+            i->shipped = sku.get<8>(); // FIXME one thing at a time :)
+
+            i->description += sku.get<1>() + SEPERATOR; // code
+            i->description += sku.get<2>() + SEPERATOR; // descrip
+            i->description += sku.get<3>() + SEPERATOR; // unit price
+            i->description += sku.get<4>() + SEPERATOR; // ext price
+            i->description += sku.get<5>() + SEPERATOR; // bin
+
+            items.insert( items_t::value_type( sku.get<0>(), i ) );
+        }
+        return true;
+}
 
 bool
 Order::transmit_info( Client* client ){
 
-	tmplsql::handle sql;
+	if ( header.empty() ){
+        read_info();
+    }
 
-	stringstream msg;
-
-	*sql << "select  number, custno, bill_addr_id, ship_addr_id, taken_on, total, comments, printed, picked, shipped from sales_order where id=" << id;
-
- 	cout << sql->current_statement() << endl;
-
-	order_query_t rs(sql);
-
- 	order_query_t::iterator order = rs.begin();
- 	if ( order == rs.end() ) {
- 		cerr << sql->error_msg() << endl;
- 		// FIXME Send Error
- 		return false;
- 	}
-
-	msg << order.get<0>() << SEPERATOR;  //number
-	msg << order.get<1>() << SEPERATOR;  //custno
-	msg << order.get<4>() << SEPERATOR;  //taken_on
-	msg << order.get<5>() << SEPERATOR;  //total
-	msg << order.get<6>() << SEPERATOR;  //comments
-	*sql << "select id,name,unparsable,line1,line2,city,state,zip,company from address where id=" << order.get<2>() << " or id=" << order.get<3>();
-	address_query_t addrs(sql);
-	string bill,ship;
-	for ( address_query_t::iterator addr=addrs.begin(); addr != addrs.end(); ++addr ){
-		uint32_t id=addr.get<0>();
-		if ( id == order.get<2>() && bill.empty() ){
-			set_addr( bill, addr );
-		} else {
-			set_addr( ship, addr );
-		}
-	}
-
-	msg << bill << ship;
-
-	typedef tmplsql::recordset< uint32_t,string,string,string,string,string,uint32_t,uint32_t> sku_query_t;
-
-	*sql << "select so_sku_xref.id, so_sku.code, so_sku.descrip, so_sku.unit_price, so_sku.ext_price, so_sku.bin, so_sku_xref.req_qty, " 
-	     << "(select sum(so_sku_pickrec.qty) from so_sku_pickrec where sku_xref_id=so_sku_xref.id) "
-	     << "from so_sku,so_sku_xref where so_sku_xref.sales_sku_id=so_sku.id and so_sku_xref.sales_order_id="
-	     << id;
-
-	cout << sql->current_statement();
-
-	sku_query_t skus(sql);
-
-	cout << sql->error_msg() << endl;
-
-	for ( sku_query_t::iterator sku=skus.begin(); sku != skus.end(); ++sku ){
-
-        if ( ! items.count( sku.get<0>() ) ) {
-            items.insert( items_t::value_type( sku.get<0>(), sku.get<7>() ) );
-        }
-        cout << sku.get<0>() << " = " << sku.get<7>() << endl;
-
-		msg << sku.get<0>() << SEPERATOR
-		    << sku.get<1>() << SEPERATOR
-		    << sku.get<2>() << SEPERATOR 
-		    << sku.get<3>() << SEPERATOR 
-		    << sku.get<4>() << SEPERATOR
-		    << sku.get<5>() << SEPERATOR
-		    << sku.get<6>() << SEPERATOR
-		    << sku.get<7>() << SEPERATOR;
-	}
-
+    stringstream msg;
+    msg << header;
+    for ( items_t::iterator item=items.begin(); item != items.end(); ++item ){
+        uint32_t id=htonl( item->second->id );
+        uint16_t req=htons(item->second->req);
+        uint16_t picked=htons(item->second->picked);
+        uint16_t ship=htons(item->second->shipped);
+        
+        msg.write( (char*)&id, sizeof( item->second->id ) );
+        msg.write( (char*)&req, sizeof( item->second->req ) );
+        msg.write( (char*)&picked, sizeof( item->second->picked ) );
+        msg.write( (char*)&ship, sizeof( item->second->shipped ) );
+        msg << item->second->description;
+    }
     return client->sendmsg( msg.str().c_str(), msg.str().size() );
 }
+
