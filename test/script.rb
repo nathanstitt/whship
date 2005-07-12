@@ -76,9 +76,7 @@ exit 0;
 	end
 
  	(0..1).each do | sc |
-
  	    items.each do | itemid, lastqty |
-
 		newqty=rand(88)+1
 		puts  "#{devname} Set #{itemid} from #{lastqty} to #{newqty}.... "
 		sock.print [ 9, SET_PICKED_QTY, itemid , lastqty, newqty ].pack('NcNnn')

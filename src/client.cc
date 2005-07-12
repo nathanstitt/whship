@@ -58,10 +58,9 @@ Clients::picked_qty_changed( Client *client, Order *order, uint32_t itemid, uint
 Client::Client( uint16_t sock ) : 
 	IceUtil::Thread(), 
 	socket( sock ),
-    order(0)
-{
-
-}
+    order(0),
+    listen_id(0)
+{ }
 
 
 bool
@@ -75,12 +74,15 @@ Client::dispatch( const char *msg, int size ){
               << endl;
     int command=msg[0];
     ++msg;
-    if ( COMMAND_NEWSO == command ) {
+    if ( COMMAND_GET_SO_DETAILS == command ) {
          uint32_t sono=0;
          memcpy( &sono, msg, sizeof( sono ) );
          order=Orders::get( this, ntohl(sono) );
-         order->transmit_info( this );
-    } else if ( COMMAND_SET_PICKED_QTY == command ){
+         if ( order ) {
+       cout << "Get Info" << endl;
+             order->transmit_info( this );
+         }
+    } else if ( order && COMMAND_SET_PICKED_QTY == command ){
         uint32_t itemid;
         uint16_t oldqty, newqty;
         memcpy( &itemid, msg, sizeof( itemid ) );
@@ -88,10 +90,14 @@ Client::dispatch( const char *msg, int size ){
         memcpy( &newqty, msg+sizeof(itemid)+sizeof(oldqty), sizeof( newqty ) );
         order->set_picked_qty( this, ntohl(itemid), ntohs(oldqty), ntohs(newqty) );
     } else if ( COMMAND_SET_NAME == command ){
-        devname=msg;
+        devname.assign( msg, size );
+        cout << "Set name to: " << devname << endl;
     } else if ( COMMAND_LIST_PICK_SOS == command ){
         Orders::transmit_listing( this );
+    } else if ( COMMAND_SO_LISTEN ){
+        memcpy( &listen_id, msg, sizeof( listen_id ) );
     }
+    cout << "---------------" << endl;
     return true;
 }
 
@@ -139,23 +145,24 @@ Client::run(){
         /* Receive message */
         received = recv( socket, &buffer, BUFFSIZE, 0 );
         if ( received > 0 ) {
-//             std::cout << "Recieved: " << received << " bytes" << endl;
-//             for ( int i=0; i < received; ++i ){
-//                 cout << (int)buffer[i] << ' ';
-//             }
-//            cout << endl;
+            std::cout << "Recieved: " << received << " bytes" << endl;
+            for ( int i=0; i < received; ++i ){
+                cout << (int)buffer[i] << ' ';
+            }
+            cout << endl;
             uint32_t size=0;
             int32_t pos=0;
             while ( pos < received ){
-                memcpy( &size, buffer, sizeof( size ) );
+                memcpy( &size, &(buffer[pos]), sizeof( size ) );
                 size=ntohl(size);
-                dispatch( buffer+sizeof(size)+pos, size );
-                pos+=sizeof(size)+size;
+                dispatch( &(buffer[pos+sizeof( size )]), size );
+                pos+=sizeof(size)+size+1;
+
             }
         }
     }
      Clients::del( this );
-     cout << "Closing: " << devname << endl;
+     cout << "Closing: " << devname << endl << "<<<<<<<<<<<<<<<<<<<>>>>>>>>>>>>>>>>>" << endl;
      close(socket);
 }
 

@@ -29,7 +29,7 @@ Notify::run(){
     const char *buf=msg.c_str();
     uint16_t len=msg.size();
     for ( Clients::iterator c=begin; c!=end; ++c ) {
-        if ( order == (*c)->order && client != *c ){
+        if ( order->id == (*c)->listen_id && client != *c ){
 //            std::cerr << "sending: " << msg << " : " << msg.size() << std::endl;
             (*c)->sendmsg( buf, len );
 //            std::cerr << "sent: " << buf << " : " << len << std::endl;

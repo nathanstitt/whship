@@ -13,11 +13,12 @@
 
 
 enum commands {
-	COMMAND_NEWSO 	       = 1,
+	COMMAND_GET_SO_DETAILS = 1,
 	COMMAND_SET_PICKED_QTY = 2,
 	COMMAND_SET_NAME       = 3,
 	QTY_SET_RESULT         = 4,
 	COMMAND_LIST_PICK_SOS  = 5,
+	COMMAND_SO_LISTEN      = 6,
 };
 
 

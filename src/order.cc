@@ -8,7 +8,7 @@
 
 #include "order.h"
 #include "util.h"
-
+#include <boost/lexical_cast.hpp>
 #include "tmplsql/tmplsql.h"
 #include "whship.h"
 
@@ -16,8 +16,8 @@
 
 using namespace std;
 
-typedef tmplsql::recordset< string,string, uint32_t,uint32_t,       string,   string,string,   uint32_t,uint32_t,uint32_t > order_query_t;
-typedef tmplsql::recordset< uint32_t,string,string,string,string,string,string,string,string> address_query_t;
+//typedef tmplsql::recordset< string,string, uint32_t,uint32_t,       string,   string,string,   uint32_t,uint32_t,uint32_t > order_query_t;
+//typedef tmplsql::recordset< uint32_t,string,string,string,string,string,string,string,string> address_query_t;
 
 
 typedef  __gnu_cxx::hash_map<uint32_t, Order*> orders_hash_t;
@@ -46,14 +46,18 @@ Orders::transmit_listing( Client *client ){
     std::stringstream msg;
     cout << "Transmit listing" << endl;
     tmplsql::handle sql;
-    *sql << "select number, custno, taken_on, ( select processor from so_proc_step where id = sales_order.printed ), total, partial from sales_order where picked is null";
+    *sql << "select id, number, custno, taken_on, ( select processor from so_proc_step where id = sales_order.printed ), total, partial from sales_order where picked is null and taken_on is not null";
     cout << sql->current_statement() << endl;
     tmplsql::rdms::result_set rs = sql->select();
 
     msg << (char)COMMAND_LIST_PICK_SOS;
 
     for ( tmplsql::rdms::result_set::rows_iterator ri=rs.begin(); ri != rs.end(); ++ri ){
-        for ( tmplsql::rdms::result_set::fields_iterator fi = ri.begin(); fi != ri.end(); ++ fi ){
+        tmplsql::rdms::result_set::fields_iterator fi = ri.begin();
+        uint32_t oid = atoi( *fi );
+        msg.write( (char*)&oid, sizeof( oid ) );
+        ++fi;
+        for ( ; fi != ri.end(); ++fi ){
             msg << *fi << SEPERATOR;
         }
     }
@@ -75,18 +79,25 @@ Order::add_client( Client *client ){
 
 
 void
-set_addr( string &msg, address_query_t::iterator &addr ){
-	msg =addr.get<1>() + SEPERATOR;
-	msg+=addr.get<3>() + SEPERATOR;
-	msg+=addr.get<4>() + SEPERATOR;
-	if ( addr.get<2>().empty() ){
-		msg+=addr.get<5>() + ' ';
-		msg+=addr.get<6>() + ", ";
-		msg+=addr.get<7>();
+set_addr( string &msg, tmplsql::rdms::result_set::rows_iterator &addr ){
+	msg  = addr[ 1 ];
+    msg += SEPERATOR;
+	msg += addr[ 3 ];
+    msg += SEPERATOR;
+	msg += addr[ 4 ];
+    msg += SEPERATOR;
+	if ( ! strlen( addr[ 2 ] ) ) {
+		msg += addr[ 5 ];
+        msg += ' ';
+		msg += addr[ 6 ];
+        msg += ", ";
+		msg+=addr[ 7 ];
 	} else {
-		msg+=addr.get<2>();
+		msg+=addr[ 2 ];
 	}
 	msg += SEPERATOR;
+    cout <<  "Address ID: " << addr[0] << " :  " << addr[ 2 ] << " : " << strlen( addr[ 2 ] ) << endl
+         << msg << endl;
 }
 
 uint16_t
@@ -133,38 +144,43 @@ bool
 Order::read_info(){
         tmplsql::handle sql;
         stringstream msg;
-        *sql << "select  number, custno, bill_addr_id, ship_addr_id, taken_on, total, comments, printed, picked, shipped from sales_order where id=" << id;
-        cout << sql->current_statement() << endl;
-        order_query_t rs(sql);
+        *sql << "select  number, custno, bill_addr_id, ship_addr_id, taken_on, ( select processor from so_proc_step where id = sales_order.printed ), "
+             << "total, comments, printed, picked, shipped from sales_order where id=" << id;
 
-        order_query_t::iterator order = rs.begin();
-        if ( order == rs.end() ) {
+        cout << sql->current_statement() << endl;
+        tmplsql::rdms::result_set order_rs = sql->select();
+        tmplsql::rdms::result_set::rows_iterator order=order_rs.begin();
+        if ( order == order_rs.end() ){
             cerr << sql->error_msg() << endl;
-            // FIXME Send Error
-            return false;
+            return false; // FIXME is this the correct thing to do here?
         }
 
-        msg << order.get<0>() << SEPERATOR;  //number
-        msg << order.get<1>() << SEPERATOR;  //custno
-        msg << order.get<4>() << SEPERATOR;  //taken_on
-        msg << order.get<5>() << SEPERATOR;  //total
-        msg << order.get<6>() << SEPERATOR;  //comments
-        *sql << "select id,name,unparsable,line1,line2,city,state,zip,company from address where id=" << order.get<2>() << " or id=" << order.get<3>();
-        address_query_t addrs(sql);
+
+        uint32_t noid=htonl(this->id);
+        msg.write( (char*)&(noid), sizeof( noid ) );
+        msg << order[ 0 ] << SEPERATOR;  //number
+        msg << order[ 1 ] << SEPERATOR;  //custno
+        msg << order[ 4 ] << SEPERATOR;  //taken_on
+        msg << order[ 5 ] << SEPERATOR;  //taken_by
+        msg << order[ 6 ] << SEPERATOR;  //total
+        msg << order[ 7 ] << SEPERATOR;  //comments
+
+        *sql << "select id,name,unparsable,line1,line2,city,state,zip,company from address where id=" << order[ 2 ] << " or id=" << order[ 3 ];
+
+        tmplsql::rdms::result_set addr_rs = sql->select();
+
         string bill,ship;
-        for ( address_query_t::iterator addr=addrs.begin(); addr != addrs.end(); ++addr ){
-            uint32_t id=addr.get<0>();
-            if ( id == order.get<2>() && bill.empty() ){
+        for ( tmplsql::rdms::result_set::rows_iterator addr=addr_rs.begin(); addr != addr_rs.end(); ++addr ){
+            if ( ! strncmp( addr[ 0 ], order[ 2 ], 35 ) && bill.empty() ){
                 set_addr( bill, addr );
             } else {
                 set_addr( ship, addr );
             }
         }
-        
+
         msg << bill << ship;
 
         header=msg.str();
-
 
         typedef tmplsql::recordset< uint32_t,string,string,string,string,string,uint32_t,uint32_t,uint32_t> sku_query_t;
 
@@ -172,7 +188,7 @@ Order::read_info(){
              << "(select sum(so_sku_pickrec.qty) from so_sku_pickrec where sku_xref_id=so_sku_xref.id),0 "
              << "from so_sku,so_sku_xref where so_sku_xref.sales_sku_id=so_sku.id and so_sku_xref.sales_order_id="
              << id;
-        
+
         cout << sql->current_statement();
     
         sku_query_t skus(sql);
@@ -182,15 +198,16 @@ Order::read_info(){
         for ( sku_query_t::iterator sku=skus.begin(); sku != skus.end(); ++sku ){
             Item *i=new Item;
             if ( ! items.count( sku.get<0>() ) ) {
+
             }
             cout << sku.get<0>() << " = " << sku.get<7>() << endl;
 
-            i->id      =  sku.get<0>();
+            i->id      = sku.get<0>();
             i->req     = sku.get<6>();
             i->picked  = sku.get<7>();
             i->shipped = sku.get<8>(); // FIXME one thing at a time :)
 
-            i->description += sku.get<1>() + SEPERATOR; // code
+            i->description = sku.get<1>() + SEPERATOR; // code
             i->description += sku.get<2>() + SEPERATOR; // descrip
             i->description += sku.get<3>() + SEPERATOR; // unit price
             i->description += sku.get<4>() + SEPERATOR; // ext price
@@ -209,14 +226,16 @@ Order::transmit_info( Client* client ){
     }
 
     stringstream msg;
+    char cmd=COMMAND_GET_SO_DETAILS;
+    msg.write( &cmd, sizeof( char ) );
     msg << header;
     for ( items_t::iterator item=items.begin(); item != items.end(); ++item ){
-        uint32_t id=htonl( item->second->id );
+        uint32_t itemid=htonl( item->second->id );
         uint16_t req=htons(item->second->req);
         uint16_t picked=htons(item->second->picked);
         uint16_t ship=htons(item->second->shipped);
-        
-        msg.write( (char*)&id, sizeof( item->second->id ) );
+
+        msg.write( (char*)&itemid, sizeof( item->second->id ) );
         msg.write( (char*)&req, sizeof( item->second->req ) );
         msg.write( (char*)&picked, sizeof( item->second->picked ) );
         msg.write( (char*)&ship, sizeof( item->second->shipped ) );

@@ -42,6 +42,7 @@ private:
     std::string devname;
     uint16_t socket;
     Order *order;
+    uint32_t listen_id;
 	void error( const std::string &msg );
 	bool dispatch( const char *buffer, int size );
     IceUtil::RecMutex socket_mutex;
