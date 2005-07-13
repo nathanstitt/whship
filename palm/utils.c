@@ -24,11 +24,11 @@ extern "C" {
 #include <StringMgr.h>
 #include <PalmTypes.h>
 #include <PalmCompatibility.h>
-#include <DLServer.h>
+
 #include <SysEvtMgr.h>
 
 #include "utils.h"
-#include "inventory.h"
+#include "whship.h"
 #include "scan-manager-defs.h"
 
 	extern FormPtr Form;
@@ -43,10 +43,6 @@ extern "C" {
 #endif
 
 extern char msg[40];
-static Boolean network_=false;
-static UInt16 NetRefnum;
-static NetSocketRef netSocket;
-static Err error;
 
 /***********************************************************************
  *
@@ -148,213 +144,13 @@ Err RomVersionCompatible(UInt32 requiredVersion, UInt16 launchFlags)
 #define GeneralAlert                              1201
 
 
-
-Boolean
-RefreshNetwork (Boolean reconnectIfDown ) {
-
-	UInt16		ifErrs	= 0;
-	Boolean	allUp		= false;
-	Boolean	isConn		= false;
-
-	// check the status of the connection, and bring it up if 
-	// reconnectIfDown is true. allUp will contain the
-	// connection status.
-	error = NetLibConnectionRefresh ( NetRefnum, reconnectIfDown, &allUp, &ifErrs );
-	if ( error != 0 ) {
-		ErrDisplay("Refresh Network Failed");
-	}
-	else if ( ifErrs != 0 ) {
-		StrPrintF (msg, "Refresh Network Err: x%x",ifErrs);
-		ErrDisplay(msg);
-	}
-	else
-		isConn = allUp;
 	
-	return isConn;
-			
-}	
 
-Boolean
-inline is_err( Int16 ret ){
-	if ( -1 == ret ){
-		switch ( error ){
-		case netErrTimeout:
-			ErrDisplay("Network Timed Out");
-			break;
-		case netErrNotOpen:
-			ErrDisplay("Conn not open");
-			break;
-		case netErrParamErr:
-			ErrDisplay("Conn param error");
-			break;
-		case netErrSocketNotOpen:
-			ErrDisplay("Conn socket not open");
-			break;
-		case netErrWouldBlock:
-			ErrDisplay("Would Block");
-			break;
-		case netErrUserCancel:
-			ErrDisplay("Op canceled by user");
-			break;
-		default:
-			ErrDisplay("Unkown");
-		}
-		return true;
-	}
-	return false;
+
+
+void *GetObjectFromForm(FormPtr form, UInt16 objectID)
+{
+  return FrmGetObjectPtr(form, 
+    FrmGetObjectIndex(form, objectID));
 }
 
-Boolean
-SetRecordFromNet( DBRecordType *rec ){
-	UInt16 sent=0;
-
-	if ( ! RefreshNetwork( true ) ){
-		return 0;
-	}
-
-	sent=NetLibSend( NetRefnum, netSocket, &(rec->index), 2, 0, 0, 0, 200, &error );
-
-	if ( -1 == sent ){
-		ErrAlert( error );
-		return false;
-	}
-	if ( sent != 2 ){
-		ErrDisplay("didn't send all");
-		return false;
-	}
-	if ( is_err(  NetLibReceive( NetRefnum, netSocket, &(rec->qty), 2, 0, 0, 0, 200, &error ) ) ){
-		return false;
-	}
-	if ( is_err( NetLibReceive( NetRefnum, netSocket, &(rec->desc), MAX_DB_REC_DESC, 0, 0, 0, 200, &error ) ) ){
-		return false;
-	}
-	return true;
-}
-
-
-
-Boolean
-SendQty( UInt16 index, UInt16 qty ){
-	char m[4];
-	Int16 sent=0;
-	if ( ! network_capable() ) {
-		return false;
-	}
-	if ( ! RefreshNetwork( true ) ){
-		return false;
-	}
-	MemMove( &m[0], &index, 2 );
-	MemMove( &m[2], &qty, 2 );
-	sent=NetLibSend ( NetRefnum, netSocket, &m, 4, 0, 0, 0, 150, &error );
-	return ( 5 == sent );
-}
-
-
-
-
-DmOpenRef
-initDB(){
-	DmOpenRef db;
-	LocalID dbID;
-	UInt16	dbCard;
-
-	if ( ( db = DmOpenDatabaseByTypeCreator(DBType, CreatorID, dmModeReadWrite | dmModeShowSecret) ) ) {
-		DmOpenDatabaseInfo( db, &dbID, NULL, NULL, &dbCard, NULL);
-	} else {
-		/* create DB */		
-		if ( ( error = DmCreateDatabase(0, DBName, CreatorID, DBType, false) ) )
-			ErrAlert( error );
-
-		if (!(db = DmOpenDatabaseByTypeCreator(DBType, CreatorID, dmModeReadWrite | dmModeShowSecret)))
-			ErrAlert( dmErrCantOpen );
-	}
-	return db;
-}
-
-Boolean
-inline network_capable(){
-	return network_;
-}
-
-void stopNetwork(){
-	if ( network_capable() ) {
-		if ( -1 == NetLibSocketClose( NetRefnum, // Network Library
-					       netSocket,       // Socket reference
-					       100,           // Timeout
-					       &error        // Error result
-					       )
-		     ){
-			ErrAlert( error );
-		}
-		NetLibClose(NetRefnum, false);
-	}
-	network_=false;
-}
-
-
-Boolean CheckForNetwork ( void ) {
-	UInt16 ifErrs;
-
-	error = SysLibFind( "Net.lib", &NetRefnum );
-	if (error) {
-		return false;
-	}
-		
-	error = NetLibOpen( NetRefnum, &ifErrs );
-	if ( error == netErrAlreadyOpen ) {
-		return true;  // thats ok
-	}
-
-	if ( error || ifErrs ) {
-		NetLibClose( NetRefnum, false );
-		return false;
-	}
-
-	return true;
-}
-
-void initNetwork(){
-
-	NetSocketAddrINType destAddr;
-	char nm[30];
-	network_=false;
-
-	if ( ! CheckForNetwork() ) {
-		return;
-		
-	}
-
-	netSocket = NetLibSocketOpen( NetRefnum,        // Network library
-				      netSocketAddrINET,   // Address domain
-				      netSocketTypeStream, // Socket type
-				      netSocketProtoIPTCP, // Protocol
-				      100,                  // Timeout
-				      &error               // Error result
-				      );
-	if ( netSocket == -1 ) {
-		return;
-	}
-
-	MemSet(&destAddr, sizeof(destAddr), 0);
-	destAddr.family = netSocketAddrINET; // This should match the second argument to NetLibSocketOpen
-	destAddr.port = 1111;
-	destAddr.addr = NetLibAddrAToIN(NetRefnum, "192.168.0.1");
-
-
-	if ( -1 == NetLibSocketConnect(NetRefnum,                  // Network library
-				       netSocket,                        // Socket reference
-				       (NetSocketAddrType*)&destAddr, // Destination address
-				       sizeof(destAddr),              // Length of destAddr
-				       200,                            // Timeout
-				       &error                         // Error result
-				       ) 
-	     ){
-		return;
-	}
-
-
-	DlkGetSyncInfo( NULL,NULL,NULL,nm,NULL,NULL );
-	StrPrintF (msg, "%s\n",nm);
-	NetLibSend ( NetRefnum, netSocket, msg, StrLen(msg), 0, 0, 0, 100, &error );
-	network_=true;
-}

@@ -18,30 +18,20 @@
 
 #define kPalmOS10Version        sysMakeROMVersion(1,0,0,sysROMStageRelease,0)
 
-#include "inventory.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
+#include "whship.h"
 
-	MemPtr GetObjectPtr (UInt16 objectID);
-	Err makeUpper(Char * outDstText, Char * inSrcText);
-	Err RomVersionCompatible(UInt32 requiredVersion, UInt16 launchFlags);
-	Char* GetField( FieldPtr field );
-	FieldPtr SetField(  UInt16 fieldID, MemPtr str);
-	void ShowResult( char *str, Err error);
-	void initBarcodeScanner();
-	void initNetwork();
-	void stopNetwork();
-	DmOpenRef initDB();
-	Boolean inline network_capable();
-	UInt16 GetQty( UInt16 index );
-	Boolean SendQty( UInt16 index, UInt16 qty );
-	Boolean SetRecordFromNet( DBRecordType *rec );
+MemPtr GetObjectPtr (UInt16 objectID);
+Err makeUpper(Char * outDstText, Char * inSrcText);
+Err RomVersionCompatible(UInt32 requiredVersion, UInt16 launchFlags);
+Char* GetField( FieldPtr field );
+FieldPtr SetField(  UInt16 fieldID, MemPtr str);
+void ShowResult( char *str, Err error);
+void initBarcodeScanner();
+DmOpenRef initDB();
 
-#ifdef __cplusplus
-}
-#endif
-
+UInt16 GetQty( UInt16 index );
+Boolean SendQty( UInt16 index, UInt16 qty );
+void *GetObjectFromForm(FormPtr form, UInt16 objectID);
 
 #endif // _UTILS_H_
