@@ -8,7 +8,7 @@
 
 #include "whship.h"
 #include "listener.h"
-
+#include "command_listener.h"
 #include "tmplsql/tmplsql.h"
 
 #include <netinet/in.h>
@@ -29,9 +29,10 @@ WHShip::start(int argc, char * argv[]) {
 	}
 
 	listener = new Listener( htons( atoi( argv[1] ) ) );
-
 	listener->start();
 
+	clistener = new CommandListener( htons( atoi( argv[1] )+1 ) );
+	clistener->start();
 
 	return true;
 }

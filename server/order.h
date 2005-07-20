@@ -21,7 +21,7 @@ class Client;
 class Orders {
 public:
     static Order* get( Client *client, uint32_t id );
-    static bool transmit_listing( Client *client );
+    static bool transmit_picking_listing( Client *client );
 };
 
 class Order {

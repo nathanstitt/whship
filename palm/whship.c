@@ -9,9 +9,6 @@
 
 #include <DLServer.h>
 #include "whship.h"
-#include "utils.h"
-#include "network.h"
-
 
 #define  SCANDATA_WIDTH	145
 
@@ -43,22 +40,6 @@ char ItemCode[16];
 #define ourMinVersion           sysMakeROMVersion(3,0,0,sysROMStageRelease,0)
 
 #define SEPERATOR '|'
-typedef DBRecordType* DBRecordTypePtr;
-
-static DBRecordType CurrentRecord;
-
-
-FieldPtr InputField;
-FieldPtr QtyField;
-FormPtr Form;
-ListPtr ItemsList;
-
-
-extern NetSocketRef netSocket;
-char *CompressedWordsString;
-char *CompressedWords[ 255 ];
-UInt8 NumCompressedWords;
-MemHandle CompressedWordsMemHandle;
 
 /***********************************************************************
  *
@@ -67,36 +48,6 @@ MemHandle CompressedWordsMemHandle;
  ***********************************************************************/
 
 
-
-Boolean IncrementQty(){
- 	char qty[5];
-	if ( ! 	CurrentRecord.valid ){
-		return false;
-	}
-	StrIToA(qty, StrAToI( GetField( QtyField ) ) + 1 );
-
-
-	FldSetDirty( QtyField, true );
-
-	return true;
-};
-
-Boolean MinusQty(){
- 	char qty[5];
-	UInt16 nq;
-	if ( ! 	CurrentRecord.valid ){
-		return false;
-	}
-	nq = StrAToI( GetField( QtyField ) );
-	if ( nq ){
-		StrIToA(qty, nq - 1 );
-
-		FldSetDirty( QtyField, true );
-		return true;
-	} else {
-		return false;
-	}
-};
 
 
 
@@ -127,17 +78,18 @@ static Boolean AppHandleEvent(EventType* pEvent)
 		formId = pEvent->data.frmLoad.formID;
 		
 		pForm = FrmInitForm(formId);
-		FrmSetActiveForm(pForm);
 
+		FrmSetActiveForm(pForm);
 		
 		// Set the event handler for the form.  The handler of the currently
 		// active form is called by FrmHandleEvent each time is receives an
 		// event.
 		switch (formId) {
-			case SOListForm:
-				FrmSetEventHandler( pForm, SOListFormHandleEvent );
-				SOListInit();
-				break;
+		case SOListForm:
+			FrmSetEventHandler( pForm, solist_form_handle_event );
+			break;
+		case PickForm:
+			FrmSetEventHandler( pForm, pick_form_handle_event  );
 			default:
 				break; 
 		}
@@ -192,11 +144,11 @@ static Err AppStart(void)
 		initBarcodeScanner();
 	}
 
-	connectNetwork();
+	net_connect();
 
 	//	db=initDB();
-	initSOListDB();
-	FrmGotoForm(SOListForm);
+
+	FrmGotoForm( SOListForm );
 
 	return errNone;
 }
@@ -226,7 +178,7 @@ static void AppStop(void)
 		ScanCmdScanDisable(); 			
 		ScanCloseDecoder(); 	
 	}
- 	disConnectNetwork();
+ 	net_disconnect();
 // 	DmCloseDatabase(db);
 }
 
@@ -252,33 +204,13 @@ static void AppEventLoop(void)
 
 //    	char keyval[5];
 	do {
-		EvtGetEvent(&event, evtWaitForever);
-
-		if (  event.eType == keyDownEvent ){
-			UInt16 key = event.data.keyDown.chr;
-
-			if ( 518 == key || 519 == key ){
-				SndPlaySystemSound( sndClick );
-				IncrementQty();
-				continue;
-			} else if ( 517 == key || 516 == key){
-				SndPlaySystemSound( sndClick );
-				MinusQty();
-				continue;
-			} else if ( 11 == key || 12 == key ){
-				UInt16 indx=CurrentRecord.index;
-				if ( 12==key && indx < DmNumRecords(db)-1 ) {
-					indx+=1;
-				} else if ( indx) {
-					indx-=1;
-				}
-
-			}
-			// 11 up 12 down
-
+		EvtGetEvent(&event, EVENT_WAIT_TICKS );
+	
+		if ( event.eType == nilEvent ) {
+			net_read();
+			continue;
 		}
-		
-		if (SysHandleEvent(&event))
+		if ( SysHandleEvent(&event))
 			continue;
 			
 		if (MenuHandleEvent(0, &event, &error))

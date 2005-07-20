@@ -24,6 +24,7 @@ class Clients {
     static void add( Client *client );
     static void del( Client *client );
 public:
+    static void refresh_pick_listings();
     typedef std::list<Client*>::iterator iterator;
     //    static void send_broadcast( const char *data, uint32_t  len );
     static void picked_qty_changed( Client *client, Order *order, uint32_t itemid, uint16_t qty );
@@ -31,20 +32,23 @@ public:
 
 
 class Client : public IceUtil::Thread {  
-    friend class Notify;
+    //    friend class Notify;
 public:
 	Client( uint16_t socket );
 	virtual void run();
     const std::string& name();
-    bool sendmsg( const char *data, uint32_t  len );
-    bool sendmsg( const char *data, uint32_t *len );
+
+    bool send_cmd( uint8_t cmd, const char *msg, uint32_t len );
+    uint32_t listening_to_order_id();
 private:
+    bool sendmsg( const char *data, uint32_t  len );
     std::string devname;
     uint16_t socket;
     Order *order;
     uint32_t listen_id;
 	void error( const std::string &msg );
-	bool dispatch( const char *buffer, int size );
+    bool read_n_bytes( uint32_t sz, char *buf );
+	bool dispatch( uint8_t cmd, const char *buffer, int size );
     IceUtil::RecMutex socket_mutex;
 };
 

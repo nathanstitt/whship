@@ -31,16 +31,6 @@ extern "C" {
 #include "whship.h"
 #include "scan-manager-defs.h"
 
-	extern FormPtr Form;
-	extern UInt8 NumCompressedWords;
-	extern MemHandle CompressedWordsMemHandle;
-	extern MemHandle CompressedWordsMemHandle;
-	extern char *CompressedWordsString;
-	extern char *CompressedWords[ 255 ];
-	extern char *DeviceName;
-#ifdef __cplusplus
-}
-#endif
 
 extern char msg[40];
 
@@ -56,7 +46,8 @@ extern char msg[40];
  * RETURNED:    Pointer to the control.
  *
  ***********************************************************************/
-MemPtr GetObjectPtr (UInt16 objectID)
+MemPtr
+GetObjectPtr ( UInt16 objectID )
 {
 	FormPtr frm;
 	frm = FrmGetActiveForm ();
@@ -75,30 +66,30 @@ Char* GetField( FieldPtr field )
 FieldPtr SetField(  UInt16 fieldID, MemPtr str)
 {
 
-	UInt16		obj;
-	FieldPtr	fld;
-	CharPtr		p;
-	VoidHand	h;
-	
-	obj = FrmGetObjectIndex( Form, fieldID);
-	fld = (FieldPtr)FrmGetObjectPtr( Form, obj);
-	h = (VoidHand)FldGetTextHandle(fld);
-	if (h == NULL)
-	{
-		h = MemHandleNew (FldGetMaxChars(fld)+1);
-		ErrFatalDisplayIf(!h, "No Memory");
-	}
-	
-	p = (CharPtr)MemHandleLock(h);
-	StrCopy(p, str);
-	MemHandleUnlock(h);
-	
-	FldSetTextHandle(fld, (Handle)h);
+    FormPtr 	form;
+    UInt16	obj;
+    FieldPtr	fld;
+    CharPtr	p;
+    VoidHand	h;
+    form = FrmGetActiveForm();
+    obj  = FrmGetObjectIndex( form, fieldID);
+    fld  = (FieldPtr)FrmGetObjectPtr( form, obj);
+    h 	 = (VoidHand)FldGetTextHandle(fld);
+    if (h == NULL) {
+	h = MemHandleNew (FldGetMaxChars(fld)+1);
+	ErrFatalDisplayIf(!h, "No Memory");
+    }
+    
+    p = (CharPtr)MemHandleLock(h);
+    StrCopy(p, str);
+    MemHandleUnlock(h);
 
-	FrmDrawForm( Form );
-	return fld;
+    FldSetTextHandle(fld, (Handle)h);
+    
+    FrmDrawForm( form );
+    return fld;
 }
-
+    
 
 
 Err makeUpper(Char * outDstText, Char * inSrcText)

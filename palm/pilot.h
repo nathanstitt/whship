@@ -21,6 +21,8 @@
 #define RomIncompatibleAlert                      1001
 #define RomIncompatibleOK                         0
 
+#define PICK_BMP                1001
+
 #define PrefsForm               1100
 
 #define PrefsSaveApp            1101
@@ -31,5 +33,11 @@
 
 #define SOListCtrl              1201
 #define SOListRefreshButton	1202
-#define SOListBeginPickButton	1203
+#define SOListComments          1203
+#define SOListCommentsScroll    1204
 
+#define PickForm             1300
+#define PickCustCode       1301
+#define PickSONO              1302
+#define PickListCtrl  1303
+#define PickReturnButton 1304

@@ -1,1 +1,1 @@
-SUBDIRS=src palm
+SUBDIRS=server palm

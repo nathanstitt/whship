@@ -20,9 +20,10 @@ class Order;
 
 class Notify : public IceUtil::Thread {
 public:
-    Notify( IceUtil::Mutex &mutex, const std::string &msg, const Clients::iterator &begin, const Clients::iterator &end, Order *order, Client *c );
+    Notify( IceUtil::Mutex &mutex, uint8_t cmd, const std::string &msg, const Clients::iterator &begin, const Clients::iterator &end, Order *order, Client *c );
     virtual void run();
 private:
+    uint8_t cmd;
     std::string msg;
     IceUtil::Mutex *mutex;
     Clients::iterator begin;

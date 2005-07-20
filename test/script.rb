@@ -14,6 +14,28 @@ Thread.abort_on_exception = true
 mutex = Mutex.new
 
 
+
+
+
+devname='Testing'
+sock = TCPSocket.new('localhost', 9999 )
+#sock.print [ 7, SETNAME ].pack('Nc') + devname
+#puts 'Set name to ' + devname
+
+sock.print [ 0,LIST_SOS ].pack( 'Nc' )
+sock.flush
+	
+m=sock.read( 5 )
+#.unpack('NC')
+#puts size
+#puts command
+#msg=sock.read( size )
+
+m.each_byte{ |b| print b.to_s + ' ' }
+puts
+
+__END__
+
 def handle_msg( devname, msg, items, lastitem, lastqty, newqty )
     (command,remainder)=msg.unpack( 'Ca*' )
     if command == QTY_SET_RESULT

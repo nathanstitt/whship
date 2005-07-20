@@ -42,26 +42,25 @@ Orders::get( Client *client, uint32_t id ){
 
 
 bool
-Orders::transmit_listing( Client *client ){
+Orders::transmit_picking_listing( Client *client ){
     std::stringstream msg;
-    cout << "Transmit listing" << endl;
+
     tmplsql::handle sql;
-    *sql << "select id, number, custno, taken_on, ( select processor from so_proc_step where id = sales_order.printed ), total, partial from sales_order where picked is null and taken_on is not null";
+    *sql << "select id, substr(number,0,7), custno, taken_on, ( select processor from so_proc_step where id = sales_order.printed ), total, partial, comments from sales_order where picked is null and taken_on is not null";
     cout << sql->current_statement() << endl;
     tmplsql::rdms::result_set rs = sql->select();
-
-    msg << (char)COMMAND_LIST_PICK_SOS;
 
     for ( tmplsql::rdms::result_set::rows_iterator ri=rs.begin(); ri != rs.end(); ++ri ){
         tmplsql::rdms::result_set::fields_iterator fi = ri.begin();
         uint32_t oid = atoi( *fi );
         msg.write( (char*)&oid, sizeof( oid ) );
         ++fi;
+        cout << ri[ 1 ] << " : " << ri[ 2 ] << " : " << ri[ 3 ] << " : " << ri[4] << " : " << ri[5] << " : " << ri[6] << " : " << ri[7] << endl;
         for ( ; fi != ri.end(); ++fi ){
             msg << *fi << SEPERATOR;
         }
     }
-    client->sendmsg( msg.str().c_str(), msg.str().size() );
+    client->send_cmd( COMMAND_LIST_PICK_SOS, msg.str().c_str(), msg.str().size() );
     return true;
 }
 
@@ -132,10 +131,8 @@ Order::set_picked_qty( Client *client, uint32_t itemid, uint16_t old_qty, uint16
 	}
 
     uint16_t msg=htons(retqty);
-    char buf[3];
-    buf[0]=QTY_SET_RESULT;
-    memcpy( buf+1, &msg, sizeof(msg) );
-    client->sendmsg( buf, 3 );
+
+    client->send_cmd( QTY_SET_RESULT, (char*)&msg, 2 );
 
     return retqty;
 }
@@ -226,8 +223,7 @@ Order::transmit_info( Client* client ){
     }
 
     stringstream msg;
-    char cmd=COMMAND_GET_SO_DETAILS;
-    msg.write( &cmd, sizeof( char ) );
+
     msg << header;
     for ( items_t::iterator item=items.begin(); item != items.end(); ++item ){
         uint32_t itemid=htonl( item->second->id );
@@ -241,6 +237,7 @@ Order::transmit_info( Client* client ){
         msg.write( (char*)&ship, sizeof( item->second->shipped ) );
         msg << item->second->description;
     }
-    return client->sendmsg( msg.str().c_str(), msg.str().size() );
+    
+    return client->send_cmd( COMMAND_GET_SO_DETAILS, msg.str().c_str(), msg.str().size() );
 }
 

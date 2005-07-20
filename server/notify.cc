@@ -11,8 +11,9 @@
 
 
 
-Notify::Notify( IceUtil::Mutex &mut, const std::string &ms, const Clients::iterator &beg, const Clients::iterator &e, Order *ex, Client *cl ) :
+Notify::Notify( IceUtil::Mutex &mut, uint8_t c, const std::string &ms, const Clients::iterator &beg, const Clients::iterator &e, Order *ex, Client *cl ) :
                 IceUtil::Thread(),
+                cmd(c),
                 msg( ms ),
                 mutex( &mut ),
                 begin(beg),
@@ -29,9 +30,9 @@ Notify::run(){
     const char *buf=msg.c_str();
     uint16_t len=msg.size();
     for ( Clients::iterator c=begin; c!=end; ++c ) {
-        if ( order->id == (*c)->listen_id && client != *c ){
+        if ( order->id == (*c)->listening_to_order_id() && client != *c ){
 //            std::cerr << "sending: " << msg << " : " << msg.size() << std::endl;
-            (*c)->sendmsg( buf, len );
+            (*c)->send_cmd( cmd, buf, len );
 //            std::cerr << "sent: " << buf << " : " << len << std::endl;
         }
     }

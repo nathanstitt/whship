@@ -1,4 +1,4 @@
-AC_INIT(src/main.cc)
+AC_INIT(server/main.cc)
 AM_INIT_AUTOMAKE(whship,0.1)
 #AM_CONFIG_HEADER(config.h)
 AC_PROG_CC
@@ -7,6 +7,6 @@ AC_PROG_INSTALL
 #AC_PROG_LIBTOOL
 AC_OUTPUT( \
 	Makefile \
-	src/Makefile \
+	server/Makefile \
 	palm/Makefile \
 	)
